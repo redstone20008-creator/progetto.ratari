@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MyLugano – Centro Demo</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+
+<style>
+body, html { margin:0; padding:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:#0f2027; color:#fff;}
+header {background:#142f3d; padding:14px; text-align:center;}
+header h1 {color:#4cff9a; font-size:22px;}
+header p {font-size:13px; opacity:0.8;}
+#map {height:50vh; width:100%;}
+.panel {background:#142f3d; border-top-left-radius:20px; border-top-right-radius:20px; padding:16px; position:fixed; bottom:0; width:100%; box-shadow:0 -6px 20px rgba(0,0,0,0.5);}
+.stat {font-size:15px; margin:4px 0;}
+.stat span {color:#4cff9a; font-weight:bold;}
+button {width:100%; padding:12px; margin-top:10px; border-radius:30px; border:none; font-size:16px; font-weight:bold; background:linear-gradient(135deg,#4cff9a,#2ecc71); color:#0f2027;}
+button:disabled {opacity:0.5;}
+video {width:100%; border-radius:16px; display:none; margin-top:10px;}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>MyLugano – Centro Demo</h1>
+<p>Esplora, cammina, guadagna</p>
+</header>
+
+<div id="map"></div>
+
+<div class="panel">
+<div class="stat">📍 Punto: <span id="placeName">Nessuno</span></div>
+<div class="stat">🚶 Distanza: <span id="distance">—</span></div>
+<div class="stat">⏱ Tempo stimato: <span id="duration">—</span></div>
+<div class="stat">🎁 Ricompensa: <span id="reward">—</span></div>
+<div class="stat">💰 Saldo: <span id="points">100</span></div>
+
+<button id="checkinBtn" disabled>Avvicinati per Check-in</button>
+<button onclick="openCamera()">📷 Scansiona QR</button>
+<video id="camera" autoplay></video>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+// Posizione “centro” Lugano
+const centerLatLng = [46.0055, 8.9511];
+
+// Punti demo
+const places = [
+  {name:"Parco Ciani", lat:46.0042, lng:8.9526, reward:10},
+  {name:"LAC Lugano", lat:46.0009, lng:8.9510, reward:10},
+  {name:"Gandria", lat:46.0055, lng:8.9930, reward:20},
+  {name:"Monte Brè", lat:46.0109, lng:8.9733, reward:30},
+  {name:"Monte San Salvatore", lat:45.9833, lng:8.9622, reward:35},
+  {name:"Castagnola", lat:46.0069, lng:8.9672, reward:15}
+];
+
+let points = 100;
+let selectedPlace = null;
+let userMarker = null;
+let routeLine = null;
+
+// Inizializza mappa
+const map = L.map('map').setView(centerLatLng, 14);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+// Marker punti
+places.forEach(p => {
+    const marker = L.marker([p.lat,p.lng]).addTo(map).bindPopup(p.name);
+    marker.on("click", () => selectPlace(p));
+});
+
+// GPS o simulato centro
+if(navigator.geolocation){
+  navigator.geolocation.watchPosition(pos => {
+    const latlng = [pos.coords.latitude, pos.coords.longitude];
+    setUserMarker(latlng);
+    updateDistance();
+  }, ()=>setUserMarker(centerLatLng));
+}else{
+  setUserMarker(centerLatLng);
+}
+
+function setUserMarker(latlng){
+  if(!userMarker){
+    userMarker = L.marker(latlng,{icon:L.icon({iconUrl:"https://maps.google.com/mapfiles/ms/icons/blue-dot.png",iconSize:[32,32]})}).addTo(map).bindPopup("📱 Tu sei qui");
+  } else { userMarker.setLatLng(latlng); }
+  updateDistance();
+}
+
+// Seleziona punto
+function selectPlace(p){
+  selectedPlace = p;
+  document.getElementById("placeName").textContent = p.name;
+  document.getElementById("reward").textContent = "+"+p.reward+" MyLugano";
+
+  drawRoute();
+}
+
+// Disegna percorso linea retta e calcola tempo stimato
+function drawRoute(){
+  if(!selectedPlace || !userMarker) return;
+
+  if(routeLine) map.removeLayer(routeLine);
+
+  const start = userMarker.getLatLng();
+  const end = L.latLng(selectedPlace.lat, selectedPlace.lng);
+
+  routeLine = L.polyline([start,end], {color:"#4cff9a", weight:5}).addTo(map);
+
+  const dist = map.distance(start,end); // in metri
+  const walkingSpeed = 1.4; // m/s ~ 5 km/h
+  const durationMin = Math.round(dist / walkingSpeed / 60);
+
+  document.getElementById("distance").textContent = Math.round(dist)+" m";
+  document.getElementById("duration").textContent = durationMin+" min";
+
+  updateDistance();
+}
+
+// Aggiorna pulsante check-in
+function updateDistance(){
+  if(!selectedPlace || !userMarker) return;
+  const dist = map.distance(userMarker.getLatLng(), L.latLng(selectedPlace.lat,selectedPlace.lng));
+  const btn = document.getElementById("checkinBtn");
+  if(dist < 100){
+    btn.disabled = false;
+    btn.textContent = "Check-in GPS";
+  } else {
+    btn.disabled = true;
+    btn.textContent = "Avvicinati per Check-in";
+  }
+}
+
+// Check-in
+document.getElementById("checkinBtn").onclick = ()=>{
+  points += selectedPlace.reward;
+  document.getElementById("points").textContent = points;
+  alert("🎉 Check-in completato!");
+};
+
+// Camera QR demo
+function openCamera(){
+  const video = document.getElementById("camera");
+  video.style.display = "block";
+  navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}})
+    .then(stream=>{
+      video.srcObject = stream;
+      setTimeout(()=>{
+        stream.getTracks().forEach(t=>t.stop());
+        video.style.display="none";
+        if(selectedPlace){
+          points += selectedPlace.reward;
+          document.getElementById("points").textContent = points;
+          alert("📷 QR valido! Ricompensa ottenuta");
+        }
+      },3000);
+    }).catch(()=>alert("Accesso fotocamera negato"));
+}
+</script>
+
+</body>
+</html>
